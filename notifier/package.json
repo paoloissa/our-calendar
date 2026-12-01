@@ -1,0 +1,1 @@
+{ "name": "our-calendar-notifier", "private": true, "main": "notify.js", "dependencies": { "firebase-admin": "^12.7.0" } }
