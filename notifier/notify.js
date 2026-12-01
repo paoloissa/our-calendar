@@ -24,11 +24,14 @@ const nice = iso => { const d = toUTC(iso); return `${WD[d.getUTCDay()]} ${d.get
 function occurs(e, ds) {
   if (!e || typeof e.d !== 'string' || e.x) return false;
   if (ds === e.d) return true;
-  if (!e.r || ds < e.d) return false;
-  const a = toUTC(e.d), b = toUTC(ds);
-  if (e.r === 'weekly') return a.getUTCDay() === b.getUTCDay();
-  if (e.r === 'monthly') return a.getUTCDate() === b.getUTCDate();
-  if (e.r === 'yearly') return a.getUTCDate() === b.getUTCDate() && a.getUTCMonth() === b.getUTCMonth();
+  if (!e.r || ds < e.d || (e.re && ds > e.re)) return false;
+  const a = toUTC(e.d), b = toUTC(ds), n = Math.max(1, Number(e.ri) || 1);
+  const days = Math.round((b - a) / 864e5);
+  if (e.r === 'daily') return days % n === 0;
+  if (e.r === 'weekly') return days % (7 * n) === 0;
+  const months = (b.getUTCFullYear() - a.getUTCFullYear()) * 12 + b.getUTCMonth() - a.getUTCMonth();
+  if (e.r === 'monthly') return a.getUTCDate() === b.getUTCDate() && months % n === 0;
+  if (e.r === 'yearly') return a.getUTCDate() === b.getUTCDate() && a.getUTCMonth() === b.getUTCMonth() && (months / 12) % n === 0;
   return false;
 }
 const targets = w => (w === 'a' || w === 'b') ? [w] : ['a', 'b'];
@@ -54,7 +57,15 @@ async function send(whos, title, body, tag) {
     return null;
   }));
 }
-const lead = rm => rm === 0 ? 'Starting now' : rm === 1440 ? 'Tomorrow' : rm >= 60 ? `In ${rm / 60} hour${rm === 60 ? '' : 's'}` : `In ${rm} min`;
+const lead = rm => {
+  if (rm === 0) return 'Starting now';
+  if (rm === 1440) return 'Tomorrow';
+  if (rm === 10080) return 'In 1 week';
+  if (rm >= 1440) return `In ${Math.round(rm / 1440)} days`;
+  if (rm >= 60) return `In ${rm / 60} hour${rm === 60 ? '' : 's'}`;
+  return `In ${rm} min`;
+};
+const timeTxt = e => e.te ? `${e.tm}–${e.te}` : e.tm;
 
 async function main() {
   const now = localNow();
@@ -66,9 +77,9 @@ async function main() {
 
   // 1) Reminders — 30 min look-back covers late GitHub runs; "sent" docs stop repeats
   for (const e of events) {
-    if (!e.tm || e.x || e.rm === -1) continue;
-    const rm = Number.isFinite(e.rm) ? e.rm : 60;
-    for (let k = 0; k <= 2; k++) {
+    if (!e.tm || e.x) continue;
+    const rms = [...new Set([Number.isFinite(e.rm) ? e.rm : 60, Number.isFinite(e.rm2) ? e.rm2 : -1])].filter(x => x >= 0);
+    for (const rm of rms) for (let k = 0; k <= 8; k++) {
       const ds = isoAdd(now.iso, k);
       if (!occurs(e, ds)) continue;
       const [y, m, d] = ds.split('-').map(Number);
@@ -76,7 +87,7 @@ async function main() {
       const fire = Date.UTC(y, m - 1, d, hh, mm) - rm * 60000;
       if (fire > now.wall || fire <= now.wall - 30 * 60000) continue;
       if (!(await once(`r_${e.id}_${ds}_${rm}`))) continue;
-      await send(targets(e.w), String(e.t || 'Plan'), `${lead(rm)} · ${e.tm}${ds === now.iso ? '' : ' ' + nice(ds)} · ${n[e.w] || n.us}`, `r-${e.id}`);
+      await send(targets(e.w), String(e.t || 'Plan'), `${lead(rm)} · ${timeTxt(e)}${ds === now.iso ? '' : ' ' + nice(ds)} · ${n[e.w] || n.us}`, `r-${e.id}`);
     }
   }
 
@@ -86,7 +97,7 @@ async function main() {
     for (const who of ['a', 'b']) {
       const mine = today.filter(e => e.w === who || e.w === 'us' || !e.w).sort((x, y) => String(x.tm || '').localeCompare(String(y.tm || '')));
       if (!mine.length || !(await once(`m_${now.iso}_${who}`))) continue;
-      await send([who], `Today: ${mine.length} plan${mine.length > 1 ? 's' : ''}`, mine.map(e => `${e.tm || 'All day'} ${e.t}`).join(' · '), 'morning');
+      await send([who], `Today: ${mine.length} plan${mine.length > 1 ? 's' : ''}`, mine.map(e => `${e.tm ? timeTxt(e) : 'All day'} ${e.t}`).join(' · '), 'morning');
     }
   }
 
