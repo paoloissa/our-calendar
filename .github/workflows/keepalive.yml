@@ -1,0 +1,18 @@
+# GitHub pauses scheduled jobs in repos with no activity for 60 days. This keeps it awake.
+name: Keep alive
+on:
+  schedule:
+    - cron: '17 3 1 * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          git config user.name "calendar-bot"
+          git config user.email "calendar-bot@users.noreply.github.com"
+          git commit --allow-empty -m "Keep notifications running"
+          git push
