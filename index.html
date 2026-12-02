@@ -105,7 +105,8 @@ textarea.in{min-height:70px;resize:vertical}
 .acts{display:flex;gap:8px;justify-content:flex-end;margin-top:20px;flex-wrap:wrap}
 .acts .sp{flex:1}
 .err{color:#b3261e;font-weight:700;font-size:14px;min-height:20px;margin-top:8px}
-.box{border:1.5px solid var(--line);border-radius:14px;padding:4px 12px 12px;margin:14px 0 0}.box legend{font-weight:800;font-size:14px;padding:0 6px}.every{display:flex;gap:8px;align-items:center}.every input{width:80px;flex:none}.every span{font-weight:700}.hint{font-size:13px;color:var(--mute);margin:6px 0 0}
+.box{border:1.5px solid var(--line);border-radius:14px;padding:4px 12px 12px;margin:14px 0 0}.box legend{font-weight:800;font-size:14px;padding:0 6px}.every{display:flex;gap:8px;align-items:center}.every input{width:80px;flex:none}.every span{font-weight:700}.wds{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}.wds button{min-height:44px;border:1.5px solid var(--line);border-radius:10px;font-weight:800;font-size:13px;background:var(--bg)}.wds button[aria-pressed=true]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.hint{font-size:13px;color:var(--mute);margin:6px 0 0}
 .dayhead{font:700 18px Archivo,sans-serif;color:var(--mute);margin:-6px 0 6px}
 .meta{font-size:13px;color:var(--mute);margin-top:10px}
 @media(max-width:760px){.lower{grid-template-columns:minmax(0,1fr)}}
@@ -196,6 +197,7 @@ textarea.in{min-height:70px;resize:vertical}
     <div><label class="f" for="fR">Repeats</label><select class="in" id="fR"></select></div>
     <div id="riWrap"><label class="f" for="fRi">Every</label><div class="every"><input class="in" type="number" id="fRi" min="1" max="99" inputmode="numeric"><span id="fRu">weeks</span></div></div>
    </div>
+   <div id="wdWrap"><label class="f">On these days</label><div class="wds" id="fWd" role="group" aria-label="Repeat on days"></div></div>
    <div id="ruWrap"><label class="f" for="fRe">Last day (optional)</label><input class="in" type="date" id="fRe"><p class="hint" id="repHint"></p></div>
   </fieldset>
   <fieldset class="box">
@@ -246,7 +248,8 @@ const fmtD = s => { const d = parse(s); return `${d.getDate()} ${MONTHS[d.getMon
 function repTxt(e) {
   if (!e.r || !UNIT[e.r]) return '';
   const n = Math.max(1, Number(e.ri) || 1), u = UNIT[e.r];
-  return (n === 1 ? `Every ${u[0]}` : `Every ${n} ${u[1]}`) + (e.re ? ` until ${fmtD(e.re)}` : '');
+  const days = e.r === 'weekly' && Array.isArray(e.wd) && e.wd.length ? ' on ' + [1, 2, 3, 4, 5, 6, 0].filter(x => e.wd.includes(x)).map(x => WD[x]).join(', ') : '';
+  return (n === 1 ? `Every ${u[0]}` : `Every ${n} ${u[1]}`) + days + (e.re ? ` until ${fmtD(e.re)}` : '');
 }
 const timeTxt = e => e.tm ? (e.te ? `${e.tm}–${e.te}` : e.tm) : '';
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -268,7 +271,14 @@ function occurs(e, ds) {
   const a = parse(e.d), b = parse(ds), n = Math.max(1, Number(e.ri) || 1);
   const days = Math.round((b - a) / 864e5);
   if (e.r === 'daily') return days % n === 0;
-  if (e.r === 'weekly') return days % (7 * n) === 0;
+  if (e.r === 'weekly') {
+    if (Array.isArray(e.wd) && e.wd.length) {
+      if (!e.wd.includes(b.getDay())) return false;
+      const mon = x => { const y = new Date(x); y.setDate(y.getDate() - (y.getDay() + 6) % 7); return y; };
+      return Math.round((mon(b) - mon(a)) / (7 * 864e5)) % n === 0;
+    }
+    return days % (7 * n) === 0;
+  }
   const months = (b.getFullYear() - a.getFullYear()) * 12 + b.getMonth() - a.getMonth();
   if (e.r === 'monthly') return a.getDate() === b.getDate() && months % n === 0;
   if (e.r === 'yearly') return a.getDate() === b.getDate() && a.getMonth() === b.getMonth() && (months / 12) % n === 0;
@@ -334,7 +344,7 @@ function openEditor(e, ds) {
   $('#edT').textContent = e ? 'Edit plan' : 'New plan';
   $('#fT').value = e?.t || ''; $('#fD').value = e?.d || ds || iso(new Date()); $('#fTm').value = e?.tm || ''; $('#fTe').value = e?.te || ''; $('#fN').value = e?.n || '';
   $('#fK').innerHTML = opts(KINDS); $('#fK').value = e?.k || 'plans';
-  $('#fR').innerHTML = opts(REP); $('#fR').value = e?.r || ''; $('#fRi').value = String(Math.max(1, Number(e?.ri) || 1)); $('#fRe').value = e?.re || '';
+  $('#fR').innerHTML = opts(REP); $('#fR').value = e?.r || ''; $('#fRi').value = String(Math.max(1, Number(e?.ri) || 1)); $('#fRe').value = e?.re || ''; wdSel = new Set(Array.isArray(e?.wd) && e.wd.length ? e.wd : []);
   $('#fRm').innerHTML = opts(RM); $('#fRm').value = String(Number.isFinite(e?.rm) ? e.rm : 60);
   $('#fRm2').innerHTML = opts(RM2); $('#fRm2').value = String(Number.isFinite(e?.rm2) ? e.rm2 : -1);
   syncRep();
@@ -343,10 +353,16 @@ function openEditor(e, ds) {
   $('#edMeta').textContent = e && e.by ? `Added by ${nm(e.by)}${e.r ? ' · edits change every repeat' : ''}` : '';
   open('sEd'); if (!e) setTimeout(() => $('#fT').focus(), 50);
 }
+let wdSel = new Set();
+$('#fWd').addEventListener('click', ev => { const bt = ev.target.closest('[data-wd]'); if (!bt) return; const x = Number(bt.dataset.wd); if (wdSel.has(x)) { if (wdSel.size > 1) wdSel.delete(x); } else wdSel.add(x); syncRep(); });
 function syncRep() {
   const r = $('#fR').value, n = Math.max(1, parseInt($('#fRi').value, 10) || 1);
-  $('#riWrap').hidden = !r; $('#ruWrap').hidden = !r;
-  if (r) { $('#fRu').textContent = UNIT[r][n === 1 ? 0 : 1]; $('#repHint').textContent = `${repTxt({ r, ri: n, re: $('#fRe').value })}, starting ${$('#fD').value ? fmtD($('#fD').value) : 'the first day'}. Leave the last day empty to repeat forever.`; }
+  $('#riWrap').hidden = !r; $('#ruWrap').hidden = !r; $('#wdWrap').hidden = r !== 'weekly';
+  if (r === 'weekly') {
+    if (!wdSel.size && $('#fD').value) wdSel.add(parse($('#fD').value).getDay());
+    $('#fWd').innerHTML = [1, 2, 3, 4, 5, 6, 0].map(x => `<button type="button" data-wd="${x}" aria-pressed="${wdSel.has(x)}">${WD[x]}</button>`).join('');
+  }
+  if (r) { $('#fRu').textContent = UNIT[r][n === 1 ? 0 : 1]; $('#repHint').textContent = `${repTxt({ r, ri: n, re: $('#fRe').value, wd: [...wdSel] })}, starting ${$('#fD').value ? fmtD($('#fD').value) : 'the first day'}. Leave the last day empty to repeat forever.`; }
 }
 ['#fR', '#fRi', '#fRe', '#fD'].forEach(s => { $(s).addEventListener('input', syncRep); $(s).addEventListener('change', syncRep); });
 const fail = (el, err) => { console.error(err); el.textContent = err?.code === 'permission-denied' ? "This account isn't allowed to edit the calendar." : "Couldn't save. Check the connection and try again."; };
@@ -361,7 +377,7 @@ $('#sEd').addEventListener('submit', async e2 => {
   const tm = $('#fTm').value || '', te = tm ? ($('#fTe').value || '') : '';
   if (te && te <= tm) { $('#edErr').textContent = 'The end time is before the start time.'; return; }
   const old = editing ? ev.find(x => x.id === editing) : null;
-  const body = { t, d, tm, te, w, k: $('#fK').value, r, ri: r ? ri : 1, re, rm: Number($('#fRm').value), rm2: Number($('#fRm2').value), n: $('#fN').value.trim(), by: old?.by || me, eb: me, at: Date.now() }; body.c = old?.c || body.at;
+  const body = { t, d, tm, te, w, k: $('#fK').value, r, ri: r ? ri : 1, re, wd: r === 'weekly' && wdSel.size ? [...wdSel].sort() : [], rm: Number($('#fRm').value), rm2: Number($('#fRm2').value), n: $('#fN').value.trim(), by: old?.by || me, eb: me, at: Date.now() }; body.c = old?.c || body.at;
   const ref = editing ? doc(fs, 'events', editing) : doc(events());
   $('#saveBtn').disabled = true; $('#saveBtn').textContent = 'Saving…';
   try { await setDoc(ref, body); const keep = dayOpen; closeAll(); if (keep) { dayOpen = keep; renderDay(); open('sDay'); } }
