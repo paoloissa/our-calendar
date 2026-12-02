@@ -72,7 +72,9 @@ const lead = rm => {
   if (rm >= 60) return `In ${rm / 60} hour${rm === 60 ? '' : 's'}`;
   return `In ${rm} min`;
 };
-const timeTxt = e => e.te ? `${e.tm}–${e.te}` : e.tm;
+const spanDays = e => (e.de && typeof e.de === 'string' && e.de > e.d) ? Math.round((toUTC(e.de) - toUTC(e.d)) / 864e5) : 0;
+const timeTxt = e => spanDays(e) ? `${e.tm} → ${nice(isoAdd(e.d, spanDays(e)))}${e.te ? ' ' + e.te : ''}` : (e.te ? `${e.tm}–${e.te}` : e.tm);
+const covers = (e, ds) => { for (let k = 0; k <= spanDays(e); k++) if (occurs(e, isoAdd(ds, -k))) return k; return -1; };
 
 async function main() {
   const now = localNow();
@@ -100,11 +102,11 @@ async function main() {
 
   // 2) Morning summary — first run after 08:00
   if (now.hour >= 8 && now.hour < 12) {
-    const today = events.filter(e => occurs(e, now.iso));
+    const today = events.filter(e => covers(e, now.iso) >= 0);
     for (const who of ['a', 'b']) {
       const mine = today.filter(e => e.w === who || e.w === 'us' || !e.w).sort((x, y) => String(x.tm || '').localeCompare(String(y.tm || '')));
       if (!mine.length || !(await once(`m_${now.iso}_${who}`))) continue;
-      await send([who], `Today: ${mine.length} plan${mine.length > 1 ? 's' : ''}`, mine.map(e => `${e.tm ? timeTxt(e) : 'All day'} ${e.t}`).join(' · '), 'morning');
+      await send([who], `Today: ${mine.length} plan${mine.length > 1 ? 's' : ''}`, mine.map(e => covers(e, now.iso) > 0 ? `${e.t} (ongoing${e.te && covers(e, now.iso) === spanDays(e) ? ', ends ' + e.te : ''})` : `${e.tm ? timeTxt(e) : 'All day'} ${e.t}`).join(' · '), 'morning');
     }
   }
 
