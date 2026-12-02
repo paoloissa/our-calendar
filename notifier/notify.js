@@ -28,7 +28,14 @@ function occurs(e, ds) {
   const a = toUTC(e.d), b = toUTC(ds), n = Math.max(1, Number(e.ri) || 1);
   const days = Math.round((b - a) / 864e5);
   if (e.r === 'daily') return days % n === 0;
-  if (e.r === 'weekly') return days % (7 * n) === 0;
+  if (e.r === 'weekly') {
+    if (Array.isArray(e.wd) && e.wd.length) {
+      if (!e.wd.includes(b.getUTCDay())) return false;
+      const mon = x => { const y = new Date(x); y.setUTCDate(y.getUTCDate() - (y.getUTCDay() + 6) % 7); return y; };
+      return Math.round((mon(b) - mon(a)) / (7 * 864e5)) % n === 0;
+    }
+    return days % (7 * n) === 0;
+  }
   const months = (b.getUTCFullYear() - a.getUTCFullYear()) * 12 + b.getUTCMonth() - a.getUTCMonth();
   if (e.r === 'monthly') return a.getUTCDate() === b.getUTCDate() && months % n === 0;
   if (e.r === 'yearly') return a.getUTCDate() === b.getUTCDate() && a.getUTCMonth() === b.getUTCMonth() && (months / 12) % n === 0;
