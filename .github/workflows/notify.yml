@@ -19,3 +19,4 @@ jobs:
       - run: node notifier/notify.js
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+# Runs every ~5 minutes (GitHub may delay scheduled runs at busy times).
