@@ -183,11 +183,15 @@ textarea.in{min-height:70px;resize:vertical}
   <h2 id="edT">New plan</h2>
   <label class="f" for="fT">What's happening?</label>
   <input class="in" id="fT" maxlength="80" placeholder="Dinner in Mar Mikhael" autocomplete="off">
-  <label class="f" for="fD">Day (first day, if it repeats)</label><input class="in" type="date" id="fD">
   <div class="two">
-   <div><label class="f" for="fTm">Starts at (optional)</label><input class="in" type="time" id="fTm"></div>
-   <div><label class="f" for="fTe">Ends at (optional)</label><input class="in" type="time" id="fTe"></div>
+   <div><label class="f" for="fD">Starts</label><input class="in" type="date" id="fD"></div>
+   <div><label class="f" for="fTm">at (optional)</label><input class="in" type="time" id="fTm"></div>
   </div>
+  <div class="two">
+   <div><label class="f" for="fDe">Ends</label><input class="in" type="date" id="fDe"></div>
+   <div><label class="f" for="fTe">at (optional)</label><input class="in" type="time" id="fTe"></div>
+  </div>
+  <p class="hint">For a plan over several days, set the end on a later day, e.g. Sat 18:00 to Mon 06:00.</p>
   <label class="f">Whose plan?</label>
   <div class="seg" id="fW"></div>
   <label class="f" for="fK">Kind</label><select class="in" id="fK"></select>
@@ -251,7 +255,12 @@ function repTxt(e) {
   const days = e.r === 'weekly' && Array.isArray(e.wd) && e.wd.length ? ' on ' + [1, 2, 3, 4, 5, 6, 0].filter(x => e.wd.includes(x)).map(x => WD[x]).join(', ') : '';
   return (n === 1 ? `Every ${u[0]}` : `Every ${n} ${u[1]}`) + days + (e.re ? ` until ${fmtD(e.re)}` : '');
 }
-const timeTxt = e => e.tm ? (e.te ? `${e.tm}–${e.te}` : e.tm) : '';
+const spanDays = e => (e.de && typeof e.de === 'string' && e.de > e.d) ? Math.round((parse(e.de) - parse(e.d)) / 864e5) : 0;
+const timeTxt = e => {
+  const n = spanDays(e);
+  if (n) { const end = addDays(parse(e.d), n); return `${e.tm || ''}${e.tm ? ' ' : ''}→ ${WD[end.getDay()]} ${end.getDate()} ${MONTHS[end.getMonth()].slice(0, 3)}${e.te ? ' ' + e.te : ''}`.trim(); }
+  return e.tm ? (e.te ? `${e.tm}–${e.te}` : e.tm) : '';
+};
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 let me = 'a', user = null, ev = [], couple = { a: 'Paolo', b: 'Taline', since: '' }, note = {}, filter = 'all', editing = null, dayOpen = '', delArm = false, unsubs = [];
@@ -285,7 +294,22 @@ function occurs(e, ds) {
   return false;
 }
 const shown = e => filter === 'all' || e.w === filter;
-const on = ds => ev.filter(e => shown(e) && occurs(e, ds)).sort((x, y) => (x.tm || '').localeCompare(y.tm || ''));
+// Which day of a (possibly multi-day) occurrence ds is: 1 = first day, 0 = not covered
+function part(e, ds) {
+  const n = spanDays(e), b = parse(ds);
+  for (let k = 0; k <= n; k++) if (occurs(e, iso(addDays(b, -k)))) return { k: k + 1, n: n + 1 };
+  return null;
+}
+const sortKey = (e, ds) => { const p = part(e, ds); return p && p.k > 1 ? '00:00' : (e.tm || ''); };
+const on = ds => ev.filter(e => shown(e) && part(e, ds)).sort((x, y) => sortKey(x, ds).localeCompare(sortKey(y, ds)));
+const starts = ds => ev.filter(e => shown(e) && occurs(e, ds)).sort((x, y) => (x.tm || '').localeCompare(y.tm || ''));
+function chipTxt(e, ds) {
+  const p = part(e, ds);
+  if (!p || p.n === 1) return `${e.tm ? `<b>${esc(e.tm)}</b> ` : ''}${esc(e.t)}`;
+  if (p.k === 1) return `${e.tm ? `<b>${esc(e.tm)}</b> ` : ''}${esc(e.t)} →`;
+  if (p.k === p.n) return `${esc(e.t)}${e.te ? ` <b>→ ${esc(e.te)}</b>` : ''}`;
+  return `↔ ${esc(e.t)}`;
+}
 function status(t, warn) { const s = $('#status'); s.textContent = t; s.classList.toggle('warn', !!warn); }
 
 function renderPens() {
@@ -300,7 +324,7 @@ function renderGrid(dir) {
   let h = '';
   for (let i = 0; i < cells; i++) {
     const d = addDays(start, i), ds = iso(d), list = on(ds), out = d.getMonth() !== view.getMonth();
-    const chips = list.slice(0, 3).map(e => `<span class="chip" style="--c:${col(e.w)}">${e.tm ? `<b>${esc(e.tm)}</b> ` : ''}${esc(e.t)}</span>`).join('');
+    const chips = list.slice(0, 3).map(e => `<span class="chip" style="--c:${col(e.w)}">${chipTxt(e, ds)}</span>`).join('');
     const more = list.length > 3 ? `<span class="more">+${list.length - 3} more</span>` : '';
     const dots = list.slice(0, 5).map(e => `<span class="dot" style="--c:${col(e.w)}"></span>`).join('');
     h += `<button class="day${out ? ' out' : ''}${ds === t ? ' today' : ''}" data-d="${ds}" aria-label="${d.getDate()} ${MONTHS[d.getMonth()]}, ${list.length} plans"><span class="num">${d.getDate()}</span>${chips}${more}<span class="dots">${dots}</span></button>`;
@@ -310,7 +334,7 @@ function renderGrid(dir) {
 }
 function renderUp() {
   const out = [], t = new Date(); t.setHours(0, 0, 0, 0);
-  for (let i = 0; i < 60 && out.length < 10; i++) { const d = addDays(t, i), ds = iso(d); for (const e of on(ds)) out.push([d, e]); }
+  for (let i = 0; i < 60 && out.length < 10; i++) { const d = addDays(t, i), ds = iso(d); for (const e of (i === 0 ? on(ds) : starts(ds))) out.push([d, e]); }
   $('#up').innerHTML = out.length ? out.slice(0, 10).map(([d, e]) => `<button class="row" data-id="${esc(e.id)}"><div class="when"><b>${d.getDate()}</b><small>${WD[d.getDay()]} ${MONTHS[d.getMonth()].slice(0, 3)}</small></div><div class="what"><strong>${esc(e.t)}</strong><span>${[timeTxt(e), KINDS[e.k] || '', repTxt(e)].filter(Boolean).map(esc).join(' · ')}</span></div><span class="who" style="--c:${col(e.w)}">${esc(nm(e.w))}</span></button>`).join('')
     : `<p class="empty">Nothing planned for the next two months. Tap <b>Add plan</b> to start.</p>`;
 }
@@ -330,7 +354,7 @@ function renderNote() {
 function renderDay() {
   if (!dayOpen) return; const d = parse(dayOpen), list = on(dayOpen);
   $('#dayT').textContent = `${WD[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`;
-  $('#dayList').innerHTML = list.length ? list.map(e => `<button class="row" data-id="${esc(e.id)}"><div class="when"><b style="font-size:17px">${esc(e.tm || 'All')}</b><small>${e.tm ? '' : 'day'}</small></div><div class="what"><strong>${esc(e.t)}</strong><span>${esc([e.te ? 'until ' + e.te : '', KINDS[e.k], repTxt(e), e.n].filter(Boolean).join(' · '))}</span></div><span class="who" style="--c:${col(e.w)}">${esc(nm(e.w))}</span></button>`).join('') : `<p class="empty" style="padding:12px">Nothing planned.</p>`;
+  $('#dayList').innerHTML = list.length ? list.map(e => { const p = part(e, dayOpen), mid = p && p.n > 1 && p.k > 1; return `<button class="row" data-id="${esc(e.id)}"><div class="when"><b style="font-size:17px">${esc(mid ? `Day ${p.k}` : (e.tm || 'All'))}</b><small>${mid ? `of ${p.n}` : (e.tm ? '' : 'day')}</small></div><div class="what"><strong>${esc(e.t)}</strong><span>${esc([spanDays(e) ? timeTxt(e) : (e.te ? 'until ' + e.te : ''), KINDS[e.k], repTxt(e), e.n].filter(Boolean).join(' · '))}</span></div><span class="who" style="--c:${col(e.w)}">${esc(nm(e.w))}</span></button>`; }).join('') : `<p class="empty" style="padding:12px">Nothing planned.</p>`;
 }
 function render(dir) { renderPens(); renderGrid(dir); renderUp(); renderCount(); renderNote(); renderDay(); }
 
@@ -342,7 +366,7 @@ const opts = o => Object.entries(o).map(([k, l]) => `<option value="${k}">${l}</
 function openEditor(e, ds) {
   editing = e ? e.id : null; delArm = false;
   $('#edT').textContent = e ? 'Edit plan' : 'New plan';
-  $('#fT').value = e?.t || ''; $('#fD').value = e?.d || ds || iso(new Date()); $('#fTm').value = e?.tm || ''; $('#fTe').value = e?.te || ''; $('#fN').value = e?.n || '';
+  $('#fT').value = e?.t || ''; $('#fD').value = e?.d || ds || iso(new Date()); $('#fTm').value = e?.tm || ''; $('#fTe').value = e?.te || ''; $('#fDe').value = e?.de || e?.d || ds || iso(new Date()); $('#fN').value = e?.n || '';
   $('#fK').innerHTML = opts(KINDS); $('#fK').value = e?.k || 'plans';
   $('#fR').innerHTML = opts(REP); $('#fR').value = e?.r || ''; $('#fRi').value = String(Math.max(1, Number(e?.ri) || 1)); $('#fRe').value = e?.re || ''; wdSel = new Set(Array.isArray(e?.wd) && e.wd.length ? e.wd : []);
   $('#fRm').innerHTML = opts(RM); $('#fRm').value = String(Number.isFinite(e?.rm) ? e.rm : 60);
@@ -364,6 +388,7 @@ function syncRep() {
   }
   if (r) { $('#fRu').textContent = UNIT[r][n === 1 ? 0 : 1]; $('#repHint').textContent = `${repTxt({ r, ri: n, re: $('#fRe').value, wd: [...wdSel] })}, starting ${$('#fD').value ? fmtD($('#fD').value) : 'the first day'}. Leave the last day empty to repeat forever.`; }
 }
+$('#fD').addEventListener('change', () => { if (!$('#fDe').value || $('#fDe').value < $('#fD').value) $('#fDe').value = $('#fD').value; });
 ['#fR', '#fRi', '#fRe', '#fD'].forEach(s => { $(s).addEventListener('input', syncRep); $(s).addEventListener('change', syncRep); });
 const fail = (el, err) => { console.error(err); el.textContent = err?.code === 'permission-denied' ? "This account isn't allowed to edit the calendar." : "Couldn't save. Check the connection and try again."; };
 
@@ -374,10 +399,13 @@ $('#sEd').addEventListener('submit', async e2 => {
   if (!/^\d{4}-\d\d-\d\d$/.test(d)) { $('#edErr').textContent = 'Pick a day.'; return; }
   const r = $('#fR').value, ri = Math.min(99, Math.max(1, parseInt($('#fRi').value, 10) || 1)), re = r ? ($('#fRe').value || '') : '';
   if (re && re < d) { $('#edErr').textContent = 'The last day is before the first day.'; return; }
-  const tm = $('#fTm').value || '', te = tm ? ($('#fTe').value || '') : '';
-  if (te && te <= tm) { $('#edErr').textContent = 'The end time is before the start time.'; return; }
+  const tm = $('#fTm').value || '', te = $('#fTe').value || '';
+  let de = $('#fDe').value || d;
+  if (de < d) { $('#edErr').textContent = 'The end day is before the start day.'; return; }
+  if (de === d && tm && te && te <= tm) { $('#edErr').textContent = 'The end time is before the start time.'; return; }
+  if (de === d) de = '';
   const old = editing ? ev.find(x => x.id === editing) : null;
-  const body = { t, d, tm, te, w, k: $('#fK').value, r, ri: r ? ri : 1, re, wd: r === 'weekly' && wdSel.size ? [...wdSel].sort() : [], rm: Number($('#fRm').value), rm2: Number($('#fRm2').value), n: $('#fN').value.trim(), by: old?.by || me, eb: me, at: Date.now() }; body.c = old?.c || body.at;
+  const body = { t, d, de, tm, te, w, k: $('#fK').value, r, ri: r ? ri : 1, re, wd: r === 'weekly' && wdSel.size ? [...wdSel].sort() : [], rm: Number($('#fRm').value), rm2: Number($('#fRm2').value), n: $('#fN').value.trim(), by: old?.by || me, eb: me, at: Date.now() }; body.c = old?.c || body.at;
   const ref = editing ? doc(fs, 'events', editing) : doc(events());
   $('#saveBtn').disabled = true; $('#saveBtn').textContent = 'Saving…';
   try { await setDoc(ref, body); const keep = dayOpen; closeAll(); if (keep) { dayOpen = keep; renderDay(); open('sDay'); } }
